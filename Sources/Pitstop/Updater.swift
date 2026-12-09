@@ -55,6 +55,18 @@ final class Updater: ObservableObject {
 
     var isBusy: Bool { state == .checking || state == .downloading || state == .installing }
 
+    private var timer: Timer?
+    /// Versione per cui l'utente ha scelto "Più tardi": non la ripropone fino al prossimo avvio.
+    private var postponed: String?
+
+    /// Controlla all'avvio e poi ogni ora (al massimo ogni sei ore), senza pulsanti nell'interfaccia.
+    func start() {
+        checkIfDue()
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            Task { @MainActor in Updater.shared.checkIfDue() }
+        }
+    }
+
     /// At launch, at most every six hours.
     func checkIfDue() {
         guard autoCheck else { return }
@@ -95,6 +107,7 @@ final class Updater: ObservableObject {
             lastCheck = Date()
             UserDefaults.standard.set(lastCheck, forKey: "lastUpdateCheck")
             state = updateAvailable ? .available : .upToDate
+            if updateAvailable { prompt() }
         } catch {
             state = .failed("Controllo non riuscito: \(error.localizedDescription)")
         }
@@ -136,6 +149,42 @@ final class Updater: ObservableObject {
         }
     }
 
+    private var window: NSWindow?
+
+    /// Finestra con le novità: "Aggiorna e riavvia" oppure "Più tardi". Non blocca l'app e resta aperta finché non si sceglie.
+    private func prompt() {
+        guard let latest, latest.version != postponed, window == nil else { return }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
+                         styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.isReleasedWhenClosed = false
+        w.level = .floating
+        let host = NSHostingView(rootView: UpdatePromptView(release: latest, current: currentVersion))
+        host.sizingOptions = [.minSize, .maxSize, .intrinsicContentSize]
+        w.contentView = host
+        w.setContentSize(host.fittingSize)
+        w.center()
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            Task { @MainActor in Updater.shared.later() }
+        }
+        window = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    /// "Più tardi" o chiusura della finestra: la ripropone al prossimo avvio.
+    func later() {
+        guard let w = window else { return }
+        window = nil
+        postponed = latest?.version
+        if w.isVisible { w.close() }
+    }
+
+    func confirm() {
+        Task { await install() }
+    }
+
     private func relaunch(_ app: URL) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -169,69 +218,54 @@ final class Updater: ObservableObject {
     }
 }
 
-// MARK: - Sidebar footer
-
-/// Version line, update status and the one-click update button, shown under the sidebar list.
-struct UpdateFooter: View {
+struct UpdatePromptView: View {
+    let release: Updater.Release
+    let current: String
     @ObservedObject private var updater = Updater.shared
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if updater.updateAvailable, let latest = updater.latest {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Versione \(latest.version) disponibile", systemImage: "arrow.down.circle.fill")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                    HStack {
-                        Button(updater.state == .downloading || updater.state == .installing ? "Aggiorno…" : "Aggiorna e riavvia") {
-                            Task { await updater.install() }
-                        }
-                        .buttonStyle(PitButton(.primary))
-                        .controlSize(.small)
-                        .disabled(updater.isBusy)
-                        Button("Novità") { NSWorkspace.shared.open(latest.pageURL) }
-                            .buttonStyle(.link)
-                            .controlSize(.small)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            }
+    private var working: Bool { updater.state == .downloading || updater.state == .installing }
 
-            HStack(spacing: 6) {
-                Text("Versione \(updater.currentVersion)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if updater.state == .checking { ProgressView().controlSize(.mini) }
-                Button("Controlla") { Task { await updater.check() } }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                    .disabled(updater.isBusy)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("È disponibile Pitstop \(release.version)").font(.system(size: 15, weight: .semibold))
+                    Text("Hai la versione \(current)").font(.callout).foregroundStyle(.secondary)
+                }
             }
-            if let message = statusMessage {
-                Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(isFailure ? Color.red : Color.secondary)
+            let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !notes.isEmpty {
+                ScrollView {
+                    Text(notes).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }
+                .frame(maxHeight: 140)
+                .padding(10)
+                .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.hairline))
+            }
+            if case .failed(let message) = updater.state {
+                Label(message, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            HStack {
+                if working {
+                    ProgressView().controlSize(.small)
+                    Text(updater.state == .downloading ? "Scarico…" : "Installo…").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Più tardi") { updater.later() }
+                    .buttonStyle(PitButton())
+                    .disabled(working)
+                Button("Aggiorna e riavvia") { updater.confirm() }
+                    .buttonStyle(PitButton(.primary))
+                    .disabled(working)
+            }
+            .controlSize(.large)
         }
-        .padding(10)
-    }
-
-    private var isFailure: Bool {
-        if case .failed = updater.state { return true }
-        return false
-    }
-
-    private var statusMessage: String? {
-        switch updater.state {
-        case .upToDate: return "È l'ultima versione."
-        case .downloading: return "Scarico l'aggiornamento…"
-        case .installing: return "Installo…"
-        case .failed(let message): return message
-        default: return nil
-        }
+        .padding(20)
+        .padding(.top, 8)
+        .frame(width: 420)
+        .tint(Theme.tint)
     }
 }

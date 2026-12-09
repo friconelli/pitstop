@@ -53,7 +53,8 @@ final class Monitor: ObservableObject {
 
     private func schedule() {
         timer?.invalidate()
-        let every = visible.isEmpty ? 30.0 : 3.0
+        // Finestra o menu aperti: 3 s. Solo la vista compatta: 5 s. Niente in vista: 30 s.
+        let every = visible.subtracting(["compatta"]).isEmpty ? (visible.isEmpty ? 30.0 : 5.0) : 3.0
         timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = every / 5
     }

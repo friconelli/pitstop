@@ -88,6 +88,26 @@ func parseDuration(_ s: Substring) -> Double {
     return days * 86400 + rest.split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) }
 }
 
+/// Contatori di tempo CPU di tutto il Mac (user, sys, idle, nice): una chiamata sola, costa pochissimo.
+func cpuTicks() -> [UInt64]? {
+    var info = host_cpu_load_info()
+    var n = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
+    let host = mach_host_self()
+    defer { mach_port_deallocate(mach_task_self_, host) }
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics(host, HOST_CPU_LOAD_INFO, $0, &n) }
+    }
+    guard kr == KERN_SUCCESS else { return nil }
+    return [info.cpu_ticks.0, info.cpu_ticks.1, info.cpu_ticks.2, info.cpu_ticks.3].map(UInt64.init)
+}
+
+/// Percentuale di CPU occupata tra due letture di `cpuTicks()`.
+func cpuBusy(from l: [UInt64], to t: [UInt64]) -> Double {
+    let d = zip(t, l).map { $0 >= $1 ? Double($0 - $1) : 0 }
+    let sum = d.reduce(0, +)
+    return sum > 0 ? (sum - d[2]) / sum * 100 : 0
+}
+
 /// Misura lo stato del Mac. Usato sempre da una sola coda, quella di Monitor.
 final class Sampler {
     private var lastDate: Date?
@@ -178,20 +198,9 @@ final class Sampler {
     }
 
     private func totalCPU() -> Double {
-        var info = host_cpu_load_info()
-        var n = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
-        let host = mach_host_self()
-        defer { mach_port_deallocate(mach_task_self_, host) }
-        let kr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics(host, HOST_CPU_LOAD_INFO, $0, &n) }
-        }
-        guard kr == KERN_SUCCESS else { return 0 }
-        let t = [info.cpu_ticks.0, info.cpu_ticks.1, info.cpu_ticks.2, info.cpu_ticks.3].map(UInt64.init) // user, sys, idle, nice
+        guard let t = cpuTicks() else { return 0 }
         defer { lastTicks = t }
-        guard let l = lastTicks else { return 0 }
-        let d = zip(t, l).map { $0 >= $1 ? Double($0 - $1) : 0 }
-        let sum = d.reduce(0, +)
-        return sum > 0 ? (sum - d[2]) / sum * 100 : 0
+        return lastTicks.map { cpuBusy(from: $0, to: t) } ?? 0
     }
 
     private func memory(_ s: inout Snapshot) {

@@ -4,7 +4,17 @@ import SwiftUI
 @main
 enum Entry {
     static func main() {
-        if CommandLine.arguments.contains("--report") { report() } else { PitstopApp.main() }
+        if CommandLine.arguments.contains("--report") { report() }
+        else if CommandLine.arguments.contains("--maintenance") { maintenance() }
+        else { PitstopApp.main() }
+    }
+
+    /// Controlli di manutenzione da terminale.
+    static func maintenance() {
+        for c in Maintenance.run() {
+            let mark = ["!!", "->", " i", "ok"][c.status.rawValue]
+            print("\(mark) [\(c.area.rawValue)] \(c.title)\n      \(c.detail)")
+        }
     }
 
     /// Analisi testuale da terminale: non chiude nulla.
@@ -41,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        CompactPanel.shared.restore()
+        if !CommandLine.arguments.contains("--report") { Updater.shared.start() }
+        if UserDefaults.standard.bool(forKey: "compactShot") { CompactPanel.shared.show() }
         guard let path = UserDefaults.standard.string(forKey: "shot") else { return }
         let wait = UserDefaults.standard.double(forKey: "shotDelay")
         DispatchQueue.main.asyncAfter(deadline: .now() + (wait > 0 ? wait : 9)) {
@@ -50,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
-            guard let v = NSApp.windows.first(where: { $0.frame.width > 600 })?.contentView?.superview,
+            let compact = UserDefaults.standard.bool(forKey: "compactShot")
+            guard let v = NSApp.windows.first(where: { compact ? $0 is NSPanel && $0.isVisible : $0.frame.width > 600 })?.contentView?.superview,
                   let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
@@ -63,22 +77,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct PitstopApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @ObservedObject private var m = Monitor.shared
-
+    @ObservedObject private var cat = CatRunner.shared
     var body: some Scene {
         Window("Pitstop", id: "main") { ContentView() }
             .defaultSize(width: 1120, height: 780)
             .commands {
-                CommandGroup(after: .appInfo) {
-                    Button("Controlla aggiornamenti…") { Task { await Updater.shared.check() } }
+                CommandGroup(after: .toolbar) {
+                    Button("Vista compatta") { CompactPanel.shared.toggle() }
+                        .keyboardShortcut("k", modifiers: [.command, .shift])
                 }
             }
-        MenuBarExtra {
+        // Con il gatto acceso l'icona nella barra è sua (vedi CatRunner): questa si nasconde.
+        MenuBarExtra(isInserted: Binding(get: { !cat.enabled }, set: { if $0 { cat.enabled = false } })) {
             MenuView()
         } label: {
-            let hot = m.findings.contains { $0.level == .high }
-            Image(systemName: hot ? "exclamationmark.triangle" : "waveform.path.ecg")
-            if let b = m.snap.battery, !b.onAC { Text("\(Int(b.dischargeWatts.rounded())) W") } else { Text(pct(m.snap.cpu)) }
+            MenuBarLabel()
         }
         .menuBarExtraStyle(.window)
     }

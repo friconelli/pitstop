@@ -506,6 +506,7 @@ struct PerformanceView: View {
 struct Meter: View {
     let fraction: Double
     let color: Color
+    var height: CGFloat = 6
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -513,7 +514,7 @@ struct Meter: View {
                 Capsule().fill(color).frame(width: max(fraction > 0 ? 4 : 0, g.size.width * min(1, max(0, fraction))))
             }
         }
-        .frame(height: 6)
+        .frame(height: height)
         .animation(.easeOut(duration: 0.4), value: fraction)
         .accessibilityHidden(true)
     }

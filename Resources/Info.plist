@@ -26,5 +26,7 @@
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pitstop analizza la Libreria Foto, comprese le foto su iCloud, per trovare file grandi, foto venute male, screenshot e duplicati. Niente lascia il Mac e niente viene eliminato senza la tua conferma.</string>
 </dict>
 </plist>

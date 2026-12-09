@@ -2,6 +2,7 @@ import SwiftUI
 
 enum SidebarSelection: Hashable {
     case performance
+    case maintenance
     case ports
     case overview
     case category(String)
@@ -10,6 +11,7 @@ enum SidebarSelection: Hashable {
     case largeFiles
     case startup
     case duplicates
+    case photos
     case docker
 }
 
@@ -19,10 +21,13 @@ func formatBytes(_ bytes: Int64) -> String {
 
 struct ContentView: View {
     @StateObject private var store = CleanupStore()
+    @StateObject private var photos = PhotoLibraryStore()
+    @ObservedObject private var maintenance = MaintenanceStore.shared
+    @Environment(\.openWindow) private var openWindow
     @State private var diskScanned = false
     @State private var selection: SidebarSelection? = ContentView.launchSelection()
 
-    /// `-section diskMap|apps|largeFiles|duplicates` opens that page at launch (used for checking screenshots).
+    /// `-section diskMap|apps|largeFiles|duplicates|photos` opens that page at launch (used for checking screenshots).
     private static func launchSelection() -> SidebarSelection {
         page(UserDefaults.standard.string(forKey: "section"))
     }
@@ -34,7 +39,9 @@ struct ContentView: View {
         case "largeFiles": return .largeFiles
         case "startup": return .startup
         case "duplicates": return .duplicates
+        case "photos": return .photos
         case "ports": return .ports
+        case "maintenance": return .maintenance
         case "disk": return .overview
         case let s? where s.hasPrefix("cat:"): return .category(String(s.dropFirst(4)))
         default: return .performance
@@ -47,6 +54,15 @@ struct ContentView: View {
                 Section {
                     sidebarRow("Prestazioni", symbol: "gauge.with.dots.needle.67percent")
                         .tag(SidebarSelection.performance)
+                    sidebarRow("Manutenzione", symbol: "stethoscope") {
+                        if maintenance.pending > 0 {
+                            Text("\(maintenance.pending)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.orange)
+                                .help("Cose da sistemare")
+                        }
+                    }
+                    .tag(SidebarSelection.maintenance)
                     sidebarRow("Porte", symbol: "network")
                         .tag(SidebarSelection.ports)
                 }
@@ -67,6 +83,10 @@ struct ContentView: View {
                         .tag(SidebarSelection.largeFiles)
                     sidebarRow("Duplicati", symbol: "doc.on.doc")
                         .tag(SidebarSelection.duplicates)
+                    sidebarRow("Foto", symbol: "photo.on.rectangle.angled") {
+                        if photos.isScanning { ProgressView().controlSize(.mini) }
+                    }
+                    .tag(SidebarSelection.photos)
                 }
                 Section("Sistema") {
                     sidebarRow("App e resti", symbol: "app.badge.checkmark")
@@ -77,7 +97,6 @@ struct ContentView: View {
                         .tag(SidebarSelection.docker)
                 }
             }
-            .safeAreaInset(edge: .bottom) { UpdateFooter() }
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
             detailView
@@ -86,11 +105,18 @@ struct ContentView: View {
         .tint(Theme.tint)
         .buttonStyle(ToolbarIcon())
         .onAppear {
+            CompactPanel.shared.openMain = { openWindow(id: "main") }
             Monitor.shared.setVisible("finestra", true)
-            Updater.shared.checkIfDue()
             scanDiskIfNeeded()
+            MaintenanceStore.shared.refreshIfStale()
         }
         .onDisappear { Monitor.shared.setVisible("finestra", false) }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { CompactPanel.shared.toggle() } label: { Label("Vista compatta", systemImage: "pip") }
+                    .help("Vista compatta, sempre in primo piano (⌘⇧K)")
+            }
+        }
         .onReceive(Monitor.shared.$navigate.compactMap { $0 }) { page in
             selection = ContentView.page(page)
             Monitor.shared.navigate = nil
@@ -144,6 +170,8 @@ struct ContentView: View {
         switch selection {
         case .none, .performance:
             PerformanceView()
+        case .maintenance:
+            MaintenanceView()
         case .ports:
             PortsView()
         case .overview:
@@ -168,6 +196,8 @@ struct ContentView: View {
             StartupView()
         case .duplicates:
             DuplicatesView(store: store)
+        case .photos:
+            PhotosView(store: photos)
         case .docker:
             DockerView(store: store)
         }
