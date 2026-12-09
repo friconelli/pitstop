@@ -12,14 +12,14 @@ App macOS (SwiftUI) per tenere il Mac leggero: mostra cosa consuma batteria, CPU
 - **Foto**: nella Libreria Foto (anche iCloud, anche con "Ottimizza spazio") segnala file grandi, foto nere o sfocate, screenshot e duplicati. Si eliminano tramite Foto: finiscono in "Eliminati di recente" e la cancellazione si sincronizza su iCloud. Preseleziona solo le copie identiche, mai la migliore né i preferiti.
 - **Disco**: cache e temporanei (anche quelli lasciati da Claude Code e Codex), mappa dello spazio, file grandi e vecchi, duplicati.
 - **Sistema**: disinstallazione delle app con i loro resti, elementi di avvio, spazio usato da Docker.
-- Nella barra dei menu un gatto che corre più veloce quanto più lavora la CPU, e va a scatti se qualcosa non va (CPU satura da oltre 8 secondi, un problema grave, Mac caldo); si può spegnere dal menu e tornare all'icona classica. Gatto e numero (CPU, o watt in batteria) stanno in un'unica icona a larghezza fissa, gestita da AppKit perché l'animazione resti fluida; avviso se un processo resta critico per oltre 3 minuti.
+- Icona nella barra dei menu con CPU o consumo in batteria; avviso se un processo resta critico per oltre 3 minuti.
 
 ## Sicurezza
 
 - Preselezionati solo i server dimenticati che usano almeno un quarto di core; il resto lo spunti tu.
 - Processi di sistema e di altri utenti sono protetti. PID e ora di avvio vengono ricontrollati prima di chiudere, così non si chiude mai un processo diverso con lo stesso numero.
 - Le app escono normalmente e possono chiedere di salvare. I file vanno nel Cestino; i repository git non vengono mai toccati.
-- Misura ogni 3 secondi solo con la finestra aperta, ogni 30 altrimenti: un'app contro i consumi non deve consumare.
+- Misura ogni 3 secondi solo con la finestra in primo piano o il menu aperto, ogni 10 se la finestra si vede ma usi altro, ogni 30 se è chiusa o coperta: un'app contro i consumi non deve consumare.
 
 ## Download
 

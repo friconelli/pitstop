@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct MenuView: View {
-    @ObservedObject var m = Monitor.shared
-    @ObservedObject private var cat = CatRunner.shared
+    @ObservedObject private var feed = Monitor.menuFeed
+    private var m: Monitor { Monitor.shared }
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -21,15 +21,9 @@ struct MenuView: View {
                 ForEach(hot) { Label($0.title, systemImage: $0.symbol).foregroundStyle(.red) }
             }
             Divider()
-            Toggle("Gatto nella barra dei menu", isOn: $cat.enabled)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .help("Corre più veloce quando la CPU lavora di più; se qualcosa non va corre a scatti.")
             HStack {
                 Button("Apri Pitstop") {
-                    // Nel pannello del gatto (un NSPopover) openWindow non è collegato alla scena:
-                    // si usa quello registrato dalla finestra principale.
-                    if let open = CompactPanel.shared.openMain { open() } else { openWindow(id: "main") }
+                    openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 Button("Vista compatta") { CompactPanel.shared.toggle() }
@@ -48,5 +42,19 @@ struct MenuView: View {
     }
     private func row(_ a: String, _ b: String) -> some View {
         HStack { Text(a).lineLimit(1); Spacer(); Text(b).monospacedDigit().foregroundStyle(.secondary) }
+    }
+}
+
+/// Etichetta della barra dei menu: icona (triangolo se c'è un problema grave) più CPU, o watt in batteria.
+struct MenuBarLabel: View {
+    @ObservedObject private var m = Monitor.shared
+
+    var body: some View {
+        Image(systemName: m.findings.contains { $0.level == .high } ? "exclamationmark.triangle" : "waveform.path.ecg")
+        if let b = m.snap.battery, !b.onAC {
+            Text("\(Int(b.dischargeWatts.rounded())) W")
+        } else {
+            Text(pct(m.snap.cpu))
+        }
     }
 }

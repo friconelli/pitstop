@@ -6,7 +6,18 @@ enum Entry {
     static func main() {
         if CommandLine.arguments.contains("--report") { report() }
         else if CommandLine.arguments.contains("--maintenance") { maintenance() }
-        else { PitstopApp.main() }
+        else {
+            placeMenuBarIcon()
+            PitstopApp.main()
+        }
+    }
+
+    /// Le icone nuove macOS le mette a sinistra di quelle esistenti: sui MacBook con la tacca e la barra
+    /// piena finiscono sotto la tacca e non si vedono. La prima volta si chiede un posto a destra, accanto
+    /// a quelle di sistema (la posizione è la distanza dal bordo destro). Se poi la sposti con ⌘ resta dove l'hai messa.
+    static func placeMenuBarIcon() {
+        let key = "NSStatusItem Preferred Position Item-0"
+        if UserDefaults.standard.object(forKey: key) == nil { UserDefaults.standard.set(260.0, forKey: key) }
     }
 
     /// Controlli di manutenzione da terminale.
@@ -77,7 +88,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct PitstopApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @ObservedObject private var cat = CatRunner.shared
     var body: some Scene {
         Window("Pitstop", id: "main") { ContentView() }
             .defaultSize(width: 1120, height: 780)
@@ -87,8 +97,7 @@ struct PitstopApp: App {
                         .keyboardShortcut("k", modifiers: [.command, .shift])
                 }
             }
-        // Con il gatto acceso l'icona nella barra è sua (vedi CatRunner): questa si nasconde.
-        MenuBarExtra(isInserted: Binding(get: { !cat.enabled }, set: { if $0 { cat.enabled = false } })) {
+        MenuBarExtra {
             MenuView()
         } label: {
             MenuBarLabel()

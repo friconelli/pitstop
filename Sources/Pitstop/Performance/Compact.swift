@@ -12,6 +12,7 @@ final class CompactPanel: NSObject, NSWindowDelegate {
     private static let key = "compactVisible"
 
     var isShown: Bool { panel?.isVisible ?? false }
+    var isOnScreen: Bool { panel.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
 
     /// All'avvio riapre il pannello se era aperto all'uscita.
     func restore() {
@@ -77,7 +78,8 @@ final class CompactPanel: NSObject, NSWindowDelegate {
 }
 
 struct CompactView: View {
-    @ObservedObject private var m = Monitor.shared
+    @ObservedObject private var feed = Monitor.compactFeed
+    private var m: Monitor { Monitor.shared }
     @State private var hovering = false
 
     private var toFix: [Finding] { m.findings.filter(\.selectable) }

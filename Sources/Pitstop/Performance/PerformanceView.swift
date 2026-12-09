@@ -31,7 +31,8 @@ struct Confirm: Identifiable {
 }
 
 struct PerformanceView: View {
-    @ObservedObject var m = Monitor.shared
+    @ObservedObject private var feed = Monitor.windowFeed
+    private var m: Monitor { Monitor.shared }
     @State private var sort = 0
     @State private var chart = 0
     @State private var hover: Date?

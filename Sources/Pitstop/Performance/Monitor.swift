@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -37,11 +38,22 @@ final class Monitor: ObservableObject {
     private var samples = 0
     private var busy = false
     private var visible: Set<String> = []
+    private var every = 0.0
+    /// I feed si agganciano a Monitor.shared: non vanno toccati mentre Monitor si sta ancora creando.
+    private var started = false
 
     private init() {
         tick()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.tick() }
         schedule()
+        // La finestra conta solo se si vede davvero: coperta da altre finestre, ridotta nel Dock
+        // o su un'altra scrivania non serve misurare ogni 3 secondi.
+        let nc = NotificationCenter.default
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSApplication.didBecomeActiveNotification,
+                     NSApplication.didResignActiveNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.schedule() }
+        }
+        started = true
     }
 
     /// Veloce solo mentre qualcuno guarda: un'app contro i consumi non deve consumare.
@@ -52,11 +64,33 @@ final class Monitor: ObservableObject {
     }
 
     private func schedule() {
+        if started { [Self.windowFeed, Self.menuFeed, Self.compactFeed].forEach { $0.catchUp() } }
+        var who = visible
+        if who.contains("finestra"), !mainWindowOnScreen { who.remove("finestra") }
+        // Finestra o menu in primo piano: 3 s. Finestra visibile ma un'altra app attiva: 10 s.
+        // Solo la vista compatta: 5 s. Niente in vista: 30 s.
+        let next: Double
+        if who.contains("menu") || (who.contains("finestra") && NSApp.isActive) { next = 3 }
+        else if who.contains("finestra") { next = 10 }
+        else if who.contains("compatta") { next = 5 }
+        else { next = 30 }
+        guard next != every || timer == nil else { return }
+        every = next
         timer?.invalidate()
-        // Finestra o menu aperti: 3 s. Solo la vista compatta: 5 s. Niente in vista: 30 s.
-        let every = visible.subtracting(["compatta"]).isEmpty ? (visible.isEmpty ? 30.0 : 5.0) : 3.0
-        timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in self?.tick() }
-        timer?.tolerance = every / 5
+        timer = Timer.scheduledTimer(withTimeInterval: next, repeats: true) { [weak self] _ in self?.tick() }
+        timer?.tolerance = next / 5
+    }
+
+    /// Feed per le viste: SwiftUI ricalcola anche le finestre coperte o chiuse, e la pagina Prestazioni
+    /// (grafici ed elenchi) costa più della misura stessa. Ogni vista si aggiorna solo quando si vede.
+    static let windowFeed = MonitorFeed { Monitor.shared.mainWindowOnScreen }
+    static let menuFeed = MonitorFeed { Monitor.shared.visible.contains("menu") }
+    static let compactFeed = MonitorFeed { CompactPanel.shared.isOnScreen }
+
+    var mainWindowOnScreen: Bool {
+        NSApp.windows.contains { w in
+            !(w is NSPanel) && w.frame.width > 600 && w.isVisible && !w.isMiniaturized && w.occlusionState.contains(.visible)
+        }
     }
 
     func tick() {
@@ -138,5 +172,29 @@ final class Monitor: ObservableObject {
                 self.queue.async { self.slowDate = .distantPast }
             }
         }
+    }
+}
+
+/// Inoltra i cambiamenti di Monitor a una vista solo mentre `live()` è vero;
+/// se nel frattempo è cambiato qualcosa, la vista si aggiorna appena torna visibile.
+final class MonitorFeed: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    private let live: () -> Bool
+    private var stale = false
+    private var bag: AnyCancellable?
+
+    init(live: @escaping () -> Bool) {
+        self.live = live
+        bag = Monitor.shared.objectWillChange.sink { [weak self] _ in self?.changed() }
+    }
+
+    private func changed() {
+        if live() { objectWillChange.send() } else { stale = true }
+    }
+
+    func catchUp() {
+        guard stale, live() else { return }
+        stale = false
+        objectWillChange.send()
     }
 }
