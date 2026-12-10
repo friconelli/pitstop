@@ -59,23 +59,33 @@ final class Updater: ObservableObject {
     /// Versione per cui l'utente ha scelto "Più tardi": non la ripropone fino al prossimo avvio.
     private var postponed: String?
 
-    /// Controlla all'avvio e poi ogni ora (al massimo ogni sei ore), senza pulsanti nell'interfaccia.
+    /// Controlla a ogni avvio, poi ogni ora e al risveglio dal riposo, senza pulsanti nell'interfaccia.
+    /// Nessun limite basato sull'ultimo controllo salvato: prima un controllo recente
+    /// (anche di un'altra copia dell'app) faceva saltare quello all'avvio per ore.
     func start() {
-        checkIfDue()
+        // Le build di prova che fanno solo uno screenshot non devono aprire la finestra.
+        if UserDefaults.standard.string(forKey: "shot") != nil { return }
+        checkIfEnabled()
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
-            Task { @MainActor in Updater.shared.checkIfDue() }
+            Task { @MainActor in Updater.shared.checkIfEnabled() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                // Al risveglio la rete può non essere ancora pronta.
+                try? await Task.sleep(for: .seconds(20))
+                Updater.shared.checkIfEnabled()
+            }
         }
     }
 
-    /// At launch, at most every six hours.
-    func checkIfDue() {
+    func checkIfEnabled() {
         guard autoCheck else { return }
-        if let lastCheck, Date().timeIntervalSince(lastCheck) < 6 * 3600 { return }
         Task { await check() }
     }
 
     func check() async {
-        guard !isBusy else { return }
+        // Update already shown in the window: don't overwrite its state while the user decides.
+        guard !isBusy, window == nil else { return }
         state = .checking
         do {
             var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest")!)
@@ -223,6 +233,11 @@ struct UpdatePromptView: View {
     let current: String
     @ObservedObject private var updater = Updater.shared
 
+    /// Le note della release sono in Markdown: grassetti e codice resi, righe mantenute.
+    static func markdown(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
     private var working: Bool { updater.state == .downloading || updater.state == .installing }
 
     var body: some View {
@@ -237,7 +252,7 @@ struct UpdatePromptView: View {
             let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if !notes.isEmpty {
                 ScrollView {
-                    Text(notes).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    Text(Self.markdown(notes)).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 }
                 .frame(maxHeight: 140)
                 .padding(10)
