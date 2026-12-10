@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Photos
 
 @MainActor
@@ -22,6 +23,7 @@ final class PhotoLibraryStore: ObservableObject {
     @Published private(set) var groups: [PhotoGroup] = []
     @Published var selection: Set<String> = []
     @Published var message: String?
+    @Published private(set) var messageTitle = ""
 
     private(set) var assets: [String: PHAsset] = [:]
     private var scanTask: Task<Void, Never>?
@@ -220,7 +222,7 @@ final class PhotoLibraryStore: ObservableObject {
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
         guard fetch.count > 0 else {
             removeDeleted(Set(ids))
-            message = "Le voci selezionate non sono più nella libreria Foto."
+            show("Le voci selezionate non sono più nella libreria Foto.", title: Self.deleteFailedTitle)
             return
         }
         PHPhotoLibrary.shared().performChanges {
@@ -236,9 +238,9 @@ final class PhotoLibraryStore: ObservableObject {
                     let ns = error as NSError
                     let cancelled = ns.code == NSUserCancelledError
                         || (ns.domain == PHPhotosErrorDomain && ns.code == PHPhotosError.userCancelled.rawValue)
-                    if !cancelled { self.message = "Foto non ha eliminato le voci: \(error.localizedDescription)" }
+                    if !cancelled { self.show("Foto non ha eliminato le voci: \(error.localizedDescription)", title: Self.deleteFailedTitle) }
                 } else {
-                    self.message = "Foto non ha eliminato le voci."
+                    self.show("Foto non ha eliminato le voci.", title: Self.deleteFailedTitle)
                 }
             }
         }
@@ -250,5 +252,49 @@ final class PhotoLibraryStore: ObservableObject {
         for id in ids { assets[id] = nil }
         selection.subtract(ids)
         if isScanning { deletedIDs.formUnion(ids) }
+    }
+
+    private static let deleteFailedTitle = "Eliminazione non riuscita"
+
+    private func show(_ text: String, title: String) {
+        messageTitle = title
+        message = text
+    }
+
+    // MARK: - Finder
+
+    /// Mostra nel Finder il file originale dentro la libreria Foto. Solo se è già su questo Mac: niente download da iCloud.
+    func revealInFinder(_ id: String) {
+        guard let asset = assets[id] else { return }
+        Task {
+            if let url = await Self.localFileURL(asset) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                show("L'originale non è su questo Mac (sta solo su iCloud). Aprilo in Foto per scaricarlo, poi riprova.", title: "Impossibile mostrare nel Finder")
+            }
+        }
+    }
+
+    /// Percorso del file originale (non della versione modificata) nella libreria, o nil se non è in locale.
+    private static func localFileURL(_ asset: PHAsset) async -> URL? {
+        await withCheckedContinuation { continuation in
+            if asset.mediaType == .video {
+                let options = PHVideoRequestOptions()
+                options.version = .original
+                options.deliveryMode = .highQualityFormat
+                options.isNetworkAccessAllowed = false
+                PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
+                    continuation.resume(returning: (video as? AVURLAsset)?.url)
+                }
+            } else {
+                let options = PHContentEditingInputRequestOptions()
+                options.isNetworkAccessAllowed = false
+                // Dichiarando di saper leggere le modifiche, Foto passa l'originale invece della versione renderizzata.
+                options.canHandleAdjustmentData = { _ in true }
+                asset.requestContentEditingInput(with: options) { input, _ in
+                    continuation.resume(returning: input?.fullSizeImageURL)
+                }
+            }
+        }
     }
 }

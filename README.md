@@ -10,6 +10,8 @@ App macOS (SwiftUI) per tenere il Mac leggero: mostra cosa consuma batteria, CPU
 - **Porte**: processi in ascolto su TCP/UDP, esposti in rete o solo locali, da terminare al volo.
 - **Manutenzione**: un tagliando del Mac con cosa fare. Batteria (salute, cicli, temperatura, alimentatore, andamento nel tempo e buone abitudini), aggiornamenti in attesa, backup di Time Machine, FileVault, firewall, SIP e Gatekeeper, salute e spazio del disco, giorni senza riavvio.
 - **Foto**: nella Libreria Foto (anche iCloud, anche con "Ottimizza spazio") segnala file grandi, foto nere o sfocate, screenshot e duplicati. Si eliminano tramite Foto: finiscono in "Eliminati di recente" e la cancellazione si sincronizza su iCloud. Preseleziona solo le copie identiche, mai la migliore né i preferiti.
+- **NAS**: trova da solo i NAS sulla rete (Bonjour e porte di DSM), si collega a un Synology via SSH (solo con chiave, niente password) e fa i calcoli sul NAS: spazio di volumi e cartelle condivise (a richiesta, perché su archivi grandi richiede minuti), cestini (#recycle) da svuotare, snapshot, file grandi e duplicati (stessa dimensione e MD5). I file tolti finiscono nel #recycle della loro cartella condivisa con lo stesso percorso, come fa DSM. Se ssh si chiude (Interrompi, app chiusa) il lavoro sul NAS si ferma.
+- **Foto › Duplicati**: ⌘-clic su una miniatura mostra l'originale nel Finder.
 - **Disco**: cache e temporanei (anche quelli lasciati da Claude Code e Codex), mappa dello spazio, file grandi e vecchi, duplicati.
 - **Sistema**: disinstallazione delle app con i loro resti, elementi di avvio, spazio usato da Docker.
 - Icona nella barra dei menu con CPU o consumo in batteria; avviso se un processo resta critico per oltre 3 minuti.

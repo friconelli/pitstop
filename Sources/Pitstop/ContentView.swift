@@ -12,6 +12,7 @@ enum SidebarSelection: Hashable {
     case startup
     case duplicates
     case photos
+    case nas
     case docker
 }
 
@@ -22,12 +23,14 @@ func formatBytes(_ bytes: Int64) -> String {
 struct ContentView: View {
     @StateObject private var store = CleanupStore()
     @StateObject private var photos = PhotoLibraryStore()
+    @StateObject private var nas = NASStore()
+    @StateObject private var nasDiscovery = NASDiscovery()
     @ObservedObject private var maintenance = MaintenanceStore.shared
     @Environment(\.openWindow) private var openWindow
     @State private var diskScanned = false
     @State private var selection: SidebarSelection? = ContentView.launchSelection()
 
-    /// `-section diskMap|apps|largeFiles|duplicates|photos` opens that page at launch (used for checking screenshots).
+    /// `-section diskMap|apps|largeFiles|duplicates|photos|nas` opens that page at launch (used for checking screenshots).
     private static func launchSelection() -> SidebarSelection {
         page(UserDefaults.standard.string(forKey: "section"))
     }
@@ -40,6 +43,7 @@ struct ContentView: View {
         case "startup": return .startup
         case "duplicates": return .duplicates
         case "photos": return .photos
+        case "nas": return .nas
         case "ports": return .ports
         case "maintenance": return .maintenance
         case "disk": return .overview
@@ -87,6 +91,10 @@ struct ContentView: View {
                         if photos.isScanning { ProgressView().controlSize(.mini) }
                     }
                     .tag(SidebarSelection.photos)
+                    sidebarRow("NAS", symbol: "server.rack") {
+                        if nas.isBusy { ProgressView().controlSize(.mini) }
+                    }
+                    .tag(SidebarSelection.nas)
                 }
                 Section("Sistema") {
                     sidebarRow("App e resti", symbol: "app.badge.checkmark")
@@ -198,6 +206,8 @@ struct ContentView: View {
             DuplicatesView(store: store)
         case .photos:
             PhotosView(store: photos)
+        case .nas:
+            NASView(store: nas, discovery: nasDiscovery)
         case .docker:
             DockerView(store: store)
         }

@@ -49,7 +49,8 @@ struct PhotoThumbnail: View {
     }
 }
 
-/// Casella della griglia: clic per selezionare, lente o menu contestuale per l'anteprima.
+/// Casella della griglia: clic per selezionare, lente o menu contestuale per l'anteprima;
+/// con `reveal`, ⌘-clic mostra il file nel Finder.
 struct PhotoTile: View {
     let item: PhotoItem
     let asset: PHAsset?
@@ -58,6 +59,7 @@ struct PhotoTile: View {
     var keep = false
     let toggle: () -> Void
     let preview: () -> Void
+    var reveal: (() -> Void)?
 
     @State private var hovering = false
 
@@ -115,11 +117,14 @@ struct PhotoTile: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: toggle)
+        .onTapGesture {
+            if let reveal, NSEvent.modifierFlags.contains(.command) { reveal() } else { toggle() }
+        }
         .onHover { hovering = $0 }
         .contextMenu {
             Button(isSelected ? "Deseleziona" : "Seleziona", action: toggle)
             Button("Anteprima", action: preview)
+            if let reveal { Button("Mostra nel Finder", action: reveal) }
             Divider()
             Button("Apri Foto") { PhotoLibraryStore.openPhotosApp() }
         }

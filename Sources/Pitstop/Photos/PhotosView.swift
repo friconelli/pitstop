@@ -68,7 +68,7 @@ struct PhotosView: View {
         } message: {
             Text("Selezionati: \(store.selectionBreakdown). Finiranno in «Eliminati di recente» nell'app Foto, dove restano 30 giorni. Con Foto di iCloud l'eliminazione vale su tutti i tuoi dispositivi. Spazio interessato: circa \(formatBytes(store.selectedBytes)). Foto potrebbe chiedere un'ulteriore conferma.")
         }
-        .alert("Eliminazione non riuscita", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+        .alert(store.messageTitle, isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.message ?? "")
@@ -306,7 +306,7 @@ struct PhotosView: View {
         }
     }
 
-    private func tile(_ item: PhotoItem, caption: String?, keep: Bool = false) -> some View {
+    private func tile(_ item: PhotoItem, caption: String?, keep: Bool = false, revealable: Bool = false) -> some View {
         PhotoTile(
             item: item,
             asset: store.assets[item.id],
@@ -314,7 +314,8 @@ struct PhotosView: View {
             caption: caption,
             keep: keep,
             toggle: { store.toggle(item.id) },
-            preview: { preview = item }
+            preview: { preview = item },
+            reveal: revealable ? { store.revealInFinder(item.id) } : nil
         )
     }
 
@@ -339,7 +340,7 @@ struct PhotosView: View {
                 }
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(group.items) { item in
-                        tile(item, caption: groupCaption(item), keep: item.id == group.keep.id)
+                        tile(item, caption: groupCaption(item), keep: item.id == group.keep.id, revealable: true)
                     }
                 }
             }
