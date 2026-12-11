@@ -288,10 +288,12 @@ struct DiskMapView: View {
             }
         }
         .frame(width: max(rect.width - 2, 0), height: max(rect.height - 2, 0))
-        .offset(x: rect.minX + 1, y: rect.minY + 1)
+        // Area di clic e tooltip prima dell'offset: applicati dopo restano
+        // nella posizione originale (in alto a sinistra) e il clic non arriva.
         .contentShape(Rectangle())
         .onTapGesture { node.isDirectory ? map.open(node) : map.toggle(node) }
         .help("\(node.name) — \(formatBytes(node.size))")
+        .offset(x: rect.minX + 1, y: rect.minY + 1)
     }
 
     private var list: some View {
