@@ -23,12 +23,11 @@ final class CompactPanel: NSObject, NSWindowDelegate {
 
     func show() {
         if panel == nil {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 420),
-                            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-                            backing: .buffered, defer: false)
+            let p = DraggablePanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 420),
+                                   styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                                   backing: .buffered, defer: false)
             p.level = .floating
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            p.isMovableByWindowBackground = true
             p.hidesOnDeactivate = false
             p.backgroundColor = .clear
             p.isOpaque = false
@@ -74,6 +73,56 @@ final class CompactPanel: NSObject, NSWindowDelegate {
             openMain?()
         }
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Pannello che si trascina da qualsiasi punto, pulsanti compresi. `isMovableByWindowBackground` qui non basta:
+/// i gesti di SwiftUI (doppio clic) si prendono il mouse prima della finestra.
+final class DraggablePanel: NSPanel {
+    /// Dove si è premuto: mouse sullo schermo e origine della finestra.
+    private var start: (mouse: NSPoint, origin: NSPoint)?
+    private var dragging = false
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            start = (NSEvent.mouseLocation, frame.origin)
+            dragging = false
+        case .leftMouseDragged:
+            guard let start else { break }
+            let mouse = NSEvent.mouseLocation
+            let dx = mouse.x - start.mouse.x, dy = mouse.y - start.mouse.y
+            if !dragging {
+                guard hypot(dx, dy) > 3 else { break }
+                dragging = true
+                cancelClick(event)
+            }
+            var origin = NSPoint(x: start.origin.x + dx, y: start.origin.y + dy)
+            // Non finisce sotto la barra dei menu.
+            if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
+                origin.y = min(origin.y, screen.visibleFrame.maxY - frame.height)
+            }
+            setFrameOrigin(origin)
+            return
+        case .leftMouseUp:
+            start = nil
+            if dragging {
+                dragging = false
+                saveFrame(usingName: frameAutosaveName)
+                return
+            }
+        default: break
+        }
+        super.sendEvent(event)
+    }
+
+    /// Rilascio fuori dal pannello: annulla il clic in corso senza premere il pulsante sotto il mouse.
+    private func cancelClick(_ event: NSEvent) {
+        if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                                       modifierFlags: [], timestamp: event.timestamp, windowNumber: windowNumber,
+                                       context: nil, eventNumber: event.eventNumber, clickCount: 1, pressure: 0) {
+            super.sendEvent(up)
+        }
     }
 }
 
